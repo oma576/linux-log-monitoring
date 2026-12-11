@@ -1,6 +1,15 @@
 # Linux Log Monitoring & Integrity Checking
 
-A Linux hardening lab using **rsyslog**, **Tripwire** and **Rootkit Hunter (rkhunter)** to monitor system logs, detect unauthorized file changes and scan for hidden malware. My first attempt failed in two places, so this write-up also documents how I **troubleshot and fixed** it.
+**I set up three security tools on a Linux server: one that records what happens, one that notices when important files are changed, and one that scans for hidden malware. Two of them didn't work the first time, so I tracked down why and fixed them.**
+
+| In everyday terms | Tool |
+|---|---|
+| A diary that records everything that happens on the computer | **rsyslog** (system logs) |
+| A tamper seal: take a "before" photo of important files, then check whether anything changed | **Tripwire** (file integrity monitoring) |
+| A scanner that looks for malware designed to hide itself | **rkhunter** (Rootkit Hunter) |
+| A timer that runs the scan automatically on a schedule | **cron** (scheduled jobs) |
+
+**What went wrong and why:** Tripwire failed because I never took the "before" photo (the baseline), so it had nothing to compare against. My logging changes didn't apply because the service was still running the old settings until I restarted it. The [root cause analysis](#root-cause-analysis) below covers both.
 
 | | |
 |---|---|
@@ -18,7 +27,7 @@ Two parts of the lab failed:
 1. **The Tripwire integrity check** couldn't run.
 2. **The rsyslog configuration** changes didn't take effect.
 
-![Initial failure](Screen%20Shot%202025-12-08%20at%2011.49.45%20PM.png)
+![Initial failure](screenshots/01-initial-failure.png)
 
 ---
 
@@ -28,19 +37,19 @@ Two parts of the lab failed:
 ```bash
 cat /etc/rsyslog.conf
 ```
-![rsyslog.conf](Screen%20Shot%202025-12-08%20at%201.25.26%20PM.png)
+![rsyslog.conf](screenshots/02-rsyslog-conf.png)
 
 **Search the authentication log for failed logins by a nonexistent user:**
 ```bash
 sudo cat /var/log/secure | grep nonexist
 ```
-![Failed login entries in /var/log/secure](Screen%20Shot%202025-12-08%20at%2012.50.37%20PM.png)
+![Failed login entries in /var/log/secure](screenshots/03-secure-log-failed-logins.png)
 
 **Check the latest general system messages:**
 ```bash
 sudo tail /var/log/messages
 ```
-![Recent entries in /var/log/messages](Screen%20Shot%202025-12-08%20at%2012.56.44%20PM.png)
+![Recent entries in /var/log/messages](screenshots/04-messages-log.png)
 
 ---
 
@@ -52,9 +61,9 @@ Tripwire takes a snapshot (database) of important system files, then reports any
 ```bash
 sudo tripwire --check
 ```
-![Tripwire check failing](Screen%20Shot%202025-12-08%20at%201.06.57%20PM.png)
+![Tripwire check failing](screenshots/05-tripwire-check-failed.png)
 
-![Tripwire error details](Screen%20Shot%202025-12-08%20at%2010.13.51%20PM.png)
+![Tripwire error details](screenshots/06-tripwire-error-details.png)
 
 ---
 
@@ -64,19 +73,19 @@ sudo tripwire --check
 ```bash
 cat /etc/rkhunter.conf
 ```
-![rkhunter.conf](Screen%20Shot%202025-12-08%20at%201.22.20%20PM.png)
+![rkhunter.conf](screenshots/07-rkhunter-conf.png)
 
 **Confirm the scan is scheduled to run automatically:**
 ```bash
 sudo crontab -l
 ```
-![Scheduled rkhunter job in crontab](Screen%20Shot%202025-12-08%20at%201.23.22%20PM.png)
+![Scheduled rkhunter job in crontab](screenshots/08-rkhunter-crontab.png)
 
 **Run a scan:**
 ```bash
 sudo rkhunter --check
 ```
-![rkhunter scan results](Screen%20Shot%202025-12-08%20at%201.23.32%20PM.png)
+![rkhunter scan results](screenshots/09-rkhunter-scan.png)
 
 ---
 
@@ -87,19 +96,19 @@ sudo rkhunter --check
 sudo systemctl restart rsyslog
 systemctl status rsyslog
 ```
-![rsyslog restarted and active](Screen%20Shot%202025-12-08%20at%204.20.51%20PM.png)
+![rsyslog restarted and active](screenshots/10-rsyslog-restarted.png)
 
 **2. Create the Tripwire baseline database:**
 ```bash
 sudo tripwire --init
 ```
-![Tripwire database initialized](Screen%20Shot%202025-12-08%20at%204.21.04%20PM.png)
+![Tripwire database initialized](screenshots/11-tripwire-init.png)
 
 **3. Run the integrity check again, which now succeeds:**
 ```bash
 sudo tripwire --check
 ```
-![Successful Tripwire integrity check](Screen%20Shot%202025-12-08%20at%204.22.18%20PM.png)
+![Successful Tripwire integrity check](screenshots/12-tripwire-check-success.png)
 
 ---
 
@@ -119,3 +128,19 @@ sudo tripwire --check
 ## Skills demonstrated
 
 Linux log analysis (`/var/log/secure`, `/var/log/messages`) · rsyslog · file integrity monitoring (Tripwire) · rootkit detection (rkhunter) · cron scheduling · `systemctl` · troubleshooting and root cause analysis
+
+<details>
+<summary><b>📖 Key terms, explained simply</b> (click to expand)</summary>
+
+| Term | Plain-English meaning |
+|---|---|
+| **Log** | A file where the system records events, like logins, errors, and service starts. |
+| **`/var/log/secure`** | The log that records login attempts, including failed ones. Failed logins can be a sign someone is guessing passwords. |
+| **File integrity monitoring** | Detecting when important files are added, changed, or deleted without permission. |
+| **Baseline** | The known-good snapshot of files that later checks compare against. |
+| **Rootkit** | Malware built to hide itself (and other malware) from the system's normal tools. |
+| **cron / crontab** | Linux's built-in scheduler for running commands automatically on a timetable. |
+| **`systemctl`** | The command used to start, stop, restart, and check Linux services. |
+| **Root cause analysis** | Finding the real reason something broke, not just the symptom. |
+
+</details>
